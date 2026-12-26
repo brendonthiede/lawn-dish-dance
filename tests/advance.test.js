@@ -88,3 +88,62 @@ describe("advance: starting words", () => {
     expect(at("chains/ca/seedWord")).toBe("kraken");
   });
 });
+
+describe("advance: rebalancing chains against players", () => {
+  const draws = { 1: { ca: { drawing: { strokes: [] } }, cb: { drawing: { strokes: [] } }, cc: { drawing: { strokes: [] } } } };
+  const active = () => Object.entries(at("chains")).filter(([, c]) => c.status === "active");
+
+  it("nobody is assigned a chain they already worked on", async () => {
+    fb.reset({ games: { [GID]: game3({ drafts: draws }) } });
+    await advance(GID, 1);
+    const chains = at("chains");
+    for (const [cid, uid] of Object.entries(at("assignments/2"))) {
+      const authors = Object.values(chains[cid].segments).map((s) => s.playerId);
+      expect(authors).not.toContain(uid);
+    }
+  });
+
+  it("a late joiner gets a new branch of an existing chain", async () => {
+    const g = game3({ drafts: draws });
+    g.players.d = { name: "d", connected: true };
+    fb.reset({ games: { [GID]: g } });
+    await advance(GID, 1);
+    const branches = Object.entries(at("chains")).filter(([, c]) => c.branchOf);
+    expect(branches).toHaveLength(1);
+    const [, branch] = branches[0];
+    expect(branch.segments).toEqual(at(`chains/${branch.branchOf}/segments`));
+    expect(new Set(Object.values(at("assignments/2")))).toEqual(new Set(["a", "b", "c", "d"]));
+  });
+
+  it("a leaver collapses a branch before anyone doubles up", async () => {
+    const g = game3({ drafts: draws });
+    g.chains.cx = { ...g.chains.ca, branchOf: "ca" }; // d joined late and got a branch
+    g.assignments[1].cx = "d";
+    g.players.d = { name: "d", connected: false }; // ...then left
+    fb.reset({ games: { [GID]: g } });
+    await advance(GID, 1);
+    expect(at("chains/cx/status")).toBe("collapsed");
+    expect(active()).toHaveLength(3);
+    expect(new Set(Object.values(at("assignments/2")))).toEqual(new Set(["a", "b", "c"]));
+  });
+
+  it("with no branch to collapse, a remaining player works two chains", async () => {
+    const g = game3({ drafts: draws });
+    g.players.c.connected = false;
+    fb.reset({ games: { [GID]: g } });
+    await advance(GID, 1);
+    const a2 = at("assignments/2");
+    expect(Object.keys(a2).sort()).toEqual(["ca", "cb", "cc"]);
+    expect(Object.values(a2)).not.toContain("c");
+  });
+
+  it("the final round completes every active chain and goes to review", async () => {
+    const g = game3({ drafts: draws });
+    g.meta.totalPasses = 1;
+    fb.reset({ games: { [GID]: g } });
+    expect((await advance(GID, 1)).finished).toBe(true);
+    expect(at("meta/status")).toBe("review");
+    expect(active()).toHaveLength(0);
+    expect(at("assignments/2")).toBeNull();
+  });
+});
