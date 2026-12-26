@@ -5,7 +5,7 @@
 import { saveDraft, submitChain } from "./game.js";
 import { segmentType, esc } from "./util.js";
 import { createDrawingPad, renderDrawing } from "./canvas.js";
-import { DEFAULT_WORDS, pickWords } from "./wordbank.js";
+import { bankWords, pickWords } from "./wordbank.js";
 
 const PALETTE = ["#111827", "#ef4444", "#3b82f6", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#a16207"];
 
@@ -151,11 +151,7 @@ export function createTaskController({ gameId, uid, container }) {
   }
 
   function mkWordChoices(cid, restored = "") {
-    const crowd = game.settings?.crowdWords
-      ? Object.values(game.wordpool || {}).flat() : [];
-    const custom = game.settings?.wordList || [];
-    let list = [...new Set([...crowd, ...custom].map((w) => String(w).trim()).filter(Boolean))];
-    if (!list.length) list = DEFAULT_WORDS;
+    const list = bankWords(game.settings, game.wordpool);
     selectedWord[cid] = restored;
     let offered = restored ? [restored, ...pickWords(list.filter((w) => w !== restored), 2)] : pickWords(list, 3);
 

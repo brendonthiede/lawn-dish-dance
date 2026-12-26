@@ -31,6 +31,13 @@ export const DEFAULT_WORDS = [
   "secret handshake", "group hug", "high five", "fist bump", "victory dance",
 ];
 
+/** Starting-word list for a game: crowd words (when on) plus the host's list, else the built-in one. */
+export function bankWords(settings = {}, wordpool = {}) {
+  const crowd = settings?.crowdWords ? Object.values(wordpool || {}).flat() : [];
+  const list = [...new Set([...crowd, ...(settings?.wordList || [])].map((w) => String(w).trim()).filter(Boolean))];
+  return list.length ? list : DEFAULT_WORDS;
+}
+
 /** Pick up to n distinct random words from a list. */
 export function pickWords(list, n, rand = Math.random) {
   const pool = list.slice();

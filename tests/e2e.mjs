@@ -17,6 +17,7 @@ const firebaseConfig = DB_EMU
   ? { apiKey: "demo-key", projectId: "demo-ldd", databaseURL: `http://${DB_EMU}?ns=demo-ldd-default-rtdb` }
   : (await import("../js/firebase-config.js")).firebaseConfig;
 import { assignItems } from "../js/assign.js";
+import { bankWords, pickWords } from "../js/wordbank.js";
 import { makeCode, makeId, segmentType, effectivePasses, startOffset } from "../js/util.js";
 
 let pass = 0, fail = 0;
@@ -127,7 +128,9 @@ async function advance(host, gameId, expectedRound) {
     const uid = assignR[cid]; const d = draftsR[cid] || {};
     const type = segmentType(r, offset);
     const seg = { type, playerId: uid, submittedAt: Date.now() };
-    if (type !== "image") seg.word = String(d.word || "").slice(0, 80);
+    let word = String(d.word || "").trim().slice(0, 80);
+    if (r === 0 && type === "word" && !word) word = pickWords(bankWords(game.settings, game.wordpool), 1)[0];
+    if (type !== "image") seg.word = word;
     if (type !== "word") seg.drawing = d.drawing || { w: 1, h: 1, strokes: [] };
     updates[`chains/${cid}/segments/${r}`] = seg;
     chains[cid].segments = chains[cid].segments || {}; chains[cid].segments[r] = seg;

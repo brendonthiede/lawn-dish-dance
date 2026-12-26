@@ -54,3 +54,37 @@ describe("advance: one pass per round", () => {
     expect(at("chains/ca/segments/1")).toBeNull();
   });
 });
+
+describe("advance: starting words", () => {
+  const round0 = (settings) => game3({
+    settings: { drawTimerSec: 45, wordTimerSec: 30, ...settings },
+    round: { index: 0, type: "word", state: "active", startOffset: 0 },
+    chains: {
+      ca: { seedWord: "", seedPlayer: "a", status: "active" },
+      cb: { seedWord: "", seedPlayer: "b", status: "active" },
+      cc: { seedWord: "", seedPlayer: "c", status: "active" },
+    },
+    assignments: { 0: { ca: "a", cb: "b", cc: "c" } },
+    drafts: { 0: { ca: { word: "  " }, cb: { word: "dog" } } },
+  });
+
+  it("fills a blank starting word from the game's word list", async () => {
+    fb.reset({ games: { [GID]: round0({ wordList: ["yeti"] }) } });
+    await advance(GID, 0);
+    expect(at("chains/ca/seedWord")).toBe("yeti");
+    expect(at("chains/ca/segments/0/word")).toBe("yeti");
+    expect(at("chains/cc/seedWord")).toBe("yeti");
+  });
+
+  it("keeps a word the player typed", async () => {
+    fb.reset({ games: { [GID]: round0({ wordList: ["yeti"] }) } });
+    await advance(GID, 0);
+    expect(at("chains/cb/seedWord")).toBe("dog");
+  });
+
+  it("uses crowd words when the host turned them on", async () => {
+    fb.reset({ games: { [GID]: { ...round0({ crowdWords: true }), wordpool: { b: ["kraken"] } } } });
+    await advance(GID, 0);
+    expect(at("chains/ca/seedWord")).toBe("kraken");
+  });
+});
