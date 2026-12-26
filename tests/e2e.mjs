@@ -1,15 +1,21 @@
-// Headless end-to-end test against the LIVE Firebase project.
-// Spins up several anonymous clients (real auth), plays a full game through the
-// real Realtime Database (real security rules), asserts the data model, checks
-// a late-join branch + a rules rejection, then cleans up.
+// Headless end-to-end test: spins up several anonymous clients, plays full games
+// through the Realtime Database under database.rules.json, asserts the data
+// model, checks a late-join branch + rules rejections, then cleans up.
 //
-//   node tests/e2e.mjs
+//   npm run test:e2e           # local emulators (no config needed)
+//   npm run test:e2e:live      # the LIVE project in js/firebase-config.js
 //
 // Mirrors the operations in js/game.js and reuses the real js/assign.js logic.
 import { initializeApp, deleteApp } from "firebase/app";
-import { getAuth, signInAnonymously } from "firebase/auth";
-import { getDatabase, ref, get, set, update, remove, runTransaction } from "firebase/database";
-import { firebaseConfig } from "../js/firebase-config.js";
+import { getAuth, signInAnonymously, connectAuthEmulator } from "firebase/auth";
+import { getDatabase, ref, get, set, update, remove, runTransaction, connectDatabaseEmulator } from "firebase/database";
+
+// `firebase emulators:exec` sets these hosts.
+const DB_EMU = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+const AUTH_EMU = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const firebaseConfig = DB_EMU
+  ? { apiKey: "demo-key", projectId: "demo-ldd", databaseURL: `http://${DB_EMU}?ns=demo-ldd-default-rtdb` }
+  : (await import("../js/firebase-config.js")).firebaseConfig;
 import { assignItems } from "../js/assign.js";
 import { makeCode, makeId, segmentType, effectivePasses, startOffset } from "../js/util.js";
 
@@ -23,6 +29,11 @@ async function makeClient(label) {
   const app = initializeApp(firebaseConfig, `${label}-${clientSeq++}`);
   const auth = getAuth(app);
   const db = getDatabase(app);
+  if (DB_EMU) {
+    connectAuthEmulator(auth, `http://${AUTH_EMU}`, { disableWarnings: true });
+    const [host, port] = DB_EMU.split(":");
+    connectDatabaseEmulator(db, host, Number(port));
+  }
   const cred = await signInAnonymously(auth);
   return { app, db, uid: cred.user.uid, label };
 }
@@ -185,7 +196,7 @@ function assertNoRepeats(label, assignByChain, chainsAuthors) {
 }
 
 async function main() {
-  console.log("\n=== Lawn Dish Dance — live E2E ===\n");
+  console.log(`\n=== Lawn Dish Dance — E2E (${DB_EMU ? "emulator" : "LIVE"}) ===\n`);
   const created = [];
   let host;
   try {

@@ -8,14 +8,15 @@ Telestrations-style party game (write a word → draw it → guess → …) on F
 
 ```bash
 npm run serve                         # python3 http.server on http://localhost:5173
-npm test                              # vitest unit tests (tests/assign.test.js)
+npm test                              # vitest unit tests (tests/*.test.js)
 npx vitest run -t "assignItems"       # single test / describe by name
-npm run test:e2e                      # tests/e2e.mjs — hits the LIVE Firebase project
+npm run test:e2e                      # tests/e2e.mjs on local auth + database emulators (needs Java)
+npm run test:e2e:live                 # same, against the LIVE Firebase project
 firebase deploy                       # hosting + database.rules.json
 firebase deploy --only database       # rules only
 ```
 
-`js/firebase-config.js` is gitignored; copy from `js/firebase-config.example.js`. Without it the app renders a "Setup needed" card. The e2e test needs it too, and creates and deletes real data under the real security rules.
+`js/firebase-config.js` is gitignored; copy from `js/firebase-config.example.js`. Without it the app renders a "Setup needed" card. `test:e2e:live` needs it too, and creates and deletes real data; `test:e2e` runs against emulators under a `demo-ldd` project and needs no config.
 
 ## Architecture
 
@@ -31,4 +32,5 @@ firebase deploy --only database       # rules only
 ## Gotchas
 
 - `tests/e2e.mjs` contains **hand-ported copies** of the game.js operations, written against the npm `firebase` package rather than the CDN imports. When you change a write path or data shape in `game.js`, update the e2e port to match.
+- Unit tests run `game.js` against `tests/fake-firebase.js` (an in-memory stand-in for `js/firebase.js`, via `vi.mock`), because vitest can't load the CDN imports. If `game.js` starts using another Firebase call, add it to the fake. DOM tests use `// @vitest-environment jsdom`.
 - `firebase.json` hosts the repo root (`public: "."`) with an ignore list. New top-level non-app files may need adding to that list.

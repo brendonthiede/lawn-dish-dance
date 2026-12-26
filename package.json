@@ -7,7 +7,8 @@
   "scripts": {
     "serve": "python3 -m http.server 5173",
     "test": "vitest run",
-    "test:e2e": "node tests/e2e.mjs"
+    "test:e2e": "firebase emulators:exec --only auth,database --project demo-ldd 'node tests/e2e.mjs'",
+    "test:e2e:live": "node tests/e2e.mjs"
   },
   "devDependencies": {
     "firebase": "^12.14.0",
