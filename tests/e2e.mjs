@@ -1,16 +1,23 @@
-// Headless end-to-end test against the LIVE Firebase project.
-// Spins up several anonymous clients (real auth), plays a full game through the
-// real Realtime Database (real security rules), asserts the data model, checks
-// a late-join branch + a rules rejection, then cleans up.
+// Headless end-to-end test: spins up several anonymous clients, plays full games
+// through the Realtime Database under database.rules.json, asserts the data
+// model, checks a late-join branch + rules rejections, then cleans up.
 //
-//   node tests/e2e.mjs
+//   npm run test:e2e           # local emulators (no config needed)
+//   npm run test:e2e:live      # the LIVE project in js/firebase-config.js
 //
 // Mirrors the operations in js/game.js and reuses the real js/assign.js logic.
 import { initializeApp, deleteApp } from "firebase/app";
-import { getAuth, signInAnonymously } from "firebase/auth";
-import { getDatabase, ref, get, set, update, remove } from "firebase/database";
-import { firebaseConfig } from "../js/firebase-config.js";
+import { getAuth, signInAnonymously, connectAuthEmulator } from "firebase/auth";
+import { getDatabase, ref, get, set, update, remove, runTransaction, connectDatabaseEmulator } from "firebase/database";
+
+// `firebase emulators:exec` sets these hosts.
+const DB_EMU = process.env.FIREBASE_DATABASE_EMULATOR_HOST;
+const AUTH_EMU = process.env.FIREBASE_AUTH_EMULATOR_HOST;
+const firebaseConfig = DB_EMU
+  ? { apiKey: "demo-key", projectId: "demo-ldd", databaseURL: `http://${DB_EMU}?ns=demo-ldd-default-rtdb` }
+  : (await import("../js/firebase-config.js")).firebaseConfig;
 import { assignItems } from "../js/assign.js";
+import { bankWords, pickWords } from "../js/wordbank.js";
 import { makeCode, makeId, segmentType, effectivePasses, startOffset } from "../js/util.js";
 
 let pass = 0, fail = 0;
@@ -23,6 +30,11 @@ async function makeClient(label) {
   const app = initializeApp(firebaseConfig, `${label}-${clientSeq++}`);
   const auth = getAuth(app);
   const db = getDatabase(app);
+  if (DB_EMU) {
+    connectAuthEmulator(auth, `http://${AUTH_EMU}`, { disableWarnings: true });
+    const [host, port] = DB_EMU.split(":");
+    connectDatabaseEmulator(db, host, Number(port));
+  }
   const cred = await signInAnonymously(auth);
   return { app, db, uid: cred.user.uid, label };
 }
@@ -95,7 +107,24 @@ async function submitChain(c, gameId, round, chainId, payload) {
   await update(ref(c.db, G(gameId)), { [`drafts/${round}/${chainId}`]: payload, [`submitted/${round}/${chainId}`]: true });
 }
 
-async function advance(host, gameId) {
+async function advance(host, gameId, expectedRound) {
+  const roundRef = ref(host.db, `${G(gameId)}/round`);
+  const expected = expectedRound ?? (await snap(host.db, `${G(gameId)}/round/index`));
+  const claim = await runTransaction(roundRef, (cur) => {
+    if (cur === null) return cur;
+    if (cur.index !== expected || cur.state !== "active") return undefined;
+    return { ...cur, state: "advancing" };
+  });
+  if (!claim.committed || claim.snapshot.val()?.state !== "advancing") return { skipped: true };
+  try {
+    return await doAdvance(host, gameId);
+  } catch (e) {
+    await update(roundRef, { state: "active" });
+    throw e;
+  }
+}
+
+async function doAdvance(host, gameId) {
   const game = await snap(host.db, G(gameId));
   const r = game.round.index;
   const offset = game.meta?.startOffset ?? 0;
@@ -108,7 +137,9 @@ async function advance(host, gameId) {
     const uid = assignR[cid]; const d = draftsR[cid] || {};
     const type = segmentType(r, offset);
     const seg = { type, playerId: uid, submittedAt: Date.now() };
-    if (type !== "image") seg.word = String(d.word || "").slice(0, 80);
+    let word = String(d.word || "").trim().slice(0, 80);
+    if (r === 0 && type === "word" && !word) word = pickWords(bankWords(game.settings, game.wordpool), 1)[0];
+    if (type !== "image") seg.word = word;
     if (type !== "word") seg.drawing = d.drawing || { w: 1, h: 1, strokes: [] };
     updates[`chains/${cid}/segments/${r}`] = seg;
     chains[cid].segments = chains[cid].segments || {}; chains[cid].segments[r] = seg;
@@ -177,7 +208,7 @@ function assertNoRepeats(label, assignByChain, chainsAuthors) {
 }
 
 async function main() {
-  console.log("\n=== Lawn Dish Dance — live E2E ===\n");
+  console.log(`\n=== Lawn Dish Dance — E2E (${DB_EMU ? "emulator" : "LIVE"}) ===\n`);
   const created = [];
   let host;
   try {
@@ -200,6 +231,11 @@ async function main() {
     let denied = false;
     try { await set(ref(B.db, `${G(gameId)}/players/${A.uid}/name`), "hacked"); } catch { denied = true; }
     ok(denied, "a player cannot overwrite another player's record");
+    const deniedTo = async (c, path, value) => { try { await set(ref(c.db, path), value); return false; } catch { return true; } };
+    ok(await deniedTo(B, `codes/${code}`, null), "a player cannot delete a join code");
+    ok(await deniedTo(B, `${G("bad\"><img src=x>id")}/meta/code`, "ZZZZ"), "a game id must look like one makeId creates");
+    ok(await deniedTo(B, `${G(gameId)}/players/${B.uid}/name`, "x".repeat(41)), "a player name is at most 40 characters");
+    ok(await deniedTo(B, `${G(gameId)}/wordpool/${B.uid}`, ["x".repeat(81)]), "a crowd word is at most 80 characters");
 
     console.log("3b. Crowd-sourced words");
     await set(ref(B.db, `${G(gameId)}/wordpool/${B.uid}`), ["banana phone", "pirate"]);
@@ -231,6 +267,10 @@ async function main() {
         let draftDenied = false;
         try { await saveDraft(B, gameId, r, someoneElsesChain, { word: "sneaky" }); } catch { draftDenied = true; }
         ok(draftDenied, "a player cannot write a draft for a chain they aren't assigned");
+        const mine = Object.keys(assignR).find((cid) => assignR[cid] === B.uid);
+        let longDenied = false;
+        try { await saveDraft(B, gameId, r, mine, { word: "x".repeat(201) }); } catch { longDenied = true; }
+        ok(longDenied, "a draft word is at most 200 characters");
         let submitDenied = false;
         try { await set(ref(B.db, `${G(gameId)}/submitted/${r}/${someoneElsesChain}`), true); } catch { submitDenied = true; }
         ok(submitDenied, "a player cannot mark a chain they aren't assigned as submitted");
@@ -284,6 +324,7 @@ async function main() {
     await startGame(A, g2);
     await everyoneSubmits([A, B, C], g2, 0, "seed");
     await advance(A, g2); // -> round 1, 3 chains
+    ok((await advance(A, g2, 0)).skipped === true, "a stale advance for round 0 is ignored");
     const before = Object.keys((await snap(A.db, `${G(g2)}/chains`))).length;
     await joinGame(D, g2); // late joiner during round 1
     await everyoneSubmits([A, B, C], g2, 1, "img"); // existing players draw
@@ -315,7 +356,7 @@ async function main() {
   } finally {
     console.log("\n11. Cleanup");
     for (const { db, gameId, code } of created) {
-      try { await remove(ref(db, G(gameId))); await remove(ref(db, `codes/${code}`)); } catch (e) { console.error("  cleanup err:", e?.message); }
+      try { await remove(ref(db, `codes/${code}`)); await remove(ref(db, G(gameId))); } catch (e) { console.error("  cleanup err:", e?.message); }
     }
     console.log("  removed test games");
   }

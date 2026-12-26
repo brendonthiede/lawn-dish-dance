@@ -2,10 +2,11 @@
 // compute, so the GM's browser runs all of this and writes results to the DB;
 // players + the shared display are pure subscribers.
 import {
-  db, ref, get, set, update, onValue, onDisconnect, serverTimestamp, ensureAuth,
+  db, ref, get, set, update, onValue, onDisconnect, serverTimestamp, ensureAuth, runTransaction,
 } from "./firebase.js";
 import { makeCode, makeId, segmentType, startOffset, effectivePasses, getPhaseDuration } from "./util.js";
 import { assignItems } from "./assign.js";
+import { bankWords, pickWords } from "./wordbank.js";
 import { serverNow } from "./timer.js";
 
 const G = (id) => `games/${id}`;
@@ -247,8 +248,39 @@ export async function submitChain(gameId, round, chainId, payload) {
  * GM-only: capture every player's current work into the chain, then either
  * finish (if we just captured the final word) or rebalance the in-flight chains
  * against the active player set and assign the next round.
+ * Does nothing (returns { skipped: true }) unless round `expectedRound` is still
+ * active, so a button tap racing the auto-advance, or a second host tab, can't
+ * skip a round.
  */
-export async function advance(gameId) {
+export async function advance(gameId, expectedRound) {
+  const roundRef = ref(db, `${G(gameId)}/round`);
+  const claim = await runTransaction(roundRef, (cur) => {
+    if (cur === null) return cur; // not cached yet: the SDK retries with the server value
+    if (cur.index !== expectedRound || cur.state !== "active") return undefined;
+    return { ...cur, state: "advancing" };
+  });
+  if (!claim.committed || claim.snapshot.val()?.state !== "advancing") return { skipped: true };
+  try {
+    return await doAdvance(gameId);
+  } catch (e) {
+    await update(roundRef, { state: "active" }); // release the claim so the host can retry
+    throw e;
+  }
+}
+
+/**
+ * GM-only, on opening the host view: a pass whose tab closed mid-way leaves the round
+ * "advancing" forever, so put it back to "active". Assumes one host tab per game.
+ */
+export async function releaseStaleClaim(gameId) {
+  await runTransaction(ref(db, `${G(gameId)}/round`), (cur) => {
+    if (cur === null) return cur;
+    if (cur.state !== "advancing") return undefined;
+    return { ...cur, state: "active" };
+  });
+}
+
+async function doAdvance(gameId) {
   const game = await snap(G(gameId));
   const r = game.round.index;
   const offset = game.meta?.startOffset ?? 0;
@@ -263,16 +295,18 @@ export async function advance(gameId) {
     const d = draftsR[cid] || {};
     const type = segmentType(r, offset);
     const seg = { type, playerId: uid, submittedAt: serverTimestamp() };
-    if (type !== "image") seg.word = String(d.word || "").slice(0, 80);
+    let word = String(d.word || "").trim().slice(0, 80);
+    // A blank starting word would leave the next player drawing "…". (A blank combo word keeps its drawing.)
+    if (r === 0 && type === "word" && !word) word = pickWords(bankWords(game.settings, game.wordpool), 1)[0];
+    if (type !== "image") seg.word = word;
     if (type !== "word") seg.drawing = d.drawing || { w: 1, h: 1, strokes: [] };
     updates[`chains/${cid}/segments/${r}`] = seg;
     chains[cid] = chains[cid] || {};
     chains[cid].segments = chains[cid].segments || {};
     chains[cid].segments[r] = seg;
     if (r === 0) {
-      const w = String(d.word || "").slice(0, 80);
-      updates[`chains/${cid}/seedWord`] = w;
-      chains[cid].seedWord = w;
+      updates[`chains/${cid}/seedWord`] = word;
+      chains[cid].seedWord = word;
     }
   });
 

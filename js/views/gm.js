@@ -3,11 +3,13 @@
 import { ensureAuth } from "../firebase.js";
 import { watchGame } from "../stores.js";
 import {
-  reconnect, updateSettings, startGame, advance, pauseTimer, resumeTimer,
+  reconnect, releaseStaleClaim, updateSettings, startGame, advance, pauseTimer, resumeTimer,
   addTime, restartTimer, toggleHighlight, endGame, playAgain,
 } from "../game.js";
-import { remainingMs, fmtClock } from "../timer.js";
-import { effectivePasses, startOffset, joinUrl, esc } from "../util.js";
+import { remainingMs, fmtClock, isExpired } from "../timer.js";
+
+const EXPIRY_GRACE_MS = 2000; // players save when their clock hits 0; wait for those writes
+import { effectivePasses, startOffset, joinUrl, esc, keepAwake } from "../util.js";
 import { renderDrawing } from "../canvas.js";
 import { parseWordList } from "../wordbank.js";
 import { createTaskController } from "../task.js";
@@ -19,7 +21,18 @@ export async function mount(el, params) {
   let game = null;
   let sig = null;
   let isHost = false;
-  let advancing = false; // guard against concurrent auto-advance calls
+  let advancing = false; // one advance at a time from this tab: button and auto-advance share it
+  let failedRound = null; // auto-advance doesn't retry a round whose pass failed; the button still can
+  let advErr = "";
+  function passNow() {
+    if (advancing) return Promise.resolve();
+    advancing = true;
+    const r = game.round.index;
+    return task.flush().then(() => advance(gameId, r))
+      .then(() => { failedRound = null; advErr = ""; },
+        (e) => { failedRound = r; advErr = `Couldn't pass: ${e?.message || e}`; refresh(); })
+      .finally(() => { advancing = false; });
+  }
 
   el.innerHTML = `<div class="gm"><div id="gm-body"></div></div>`;
   const body = el.querySelector("#gm-body");
@@ -38,12 +51,14 @@ export async function mount(el, params) {
   function rebuild() {
     body.innerHTML = "";
     if (!game || !game.meta) { body.innerHTML = `<div class="card">Game not found.</div>`; return; }
+    const wasHost = isHost;
     isHost = uid === game.meta.createdBy;
+    if (isHost && !wasHost && !advancing) releaseStaleClaim(gameId).catch(() => {});
     const status = game.meta.status;
     if (!isHost) {
       body.innerHTML = `<div class="card"><h2>Host controls</h2>
         <p>This game is controlled by another device.</p>
-        <p><a href="#/display?id=${gameId}">Open the shared display →</a></p></div>`;
+        <p><a href="#/display?id=${encodeURIComponent(gameId)}">Open the shared display →</a></p></div>`;
       return;
     }
     if (status === "lobby") return renderLobby();
@@ -52,7 +67,7 @@ export async function mount(el, params) {
   }
 
   function displayLink() {
-    return `<a class="link-btn" href="#/display?id=${gameId}" target="_blank" rel="noopener">📺 Open shared display</a>`;
+    return `<a class="link-btn" href="#/display?id=${encodeURIComponent(gameId)}" target="_blank" rel="noopener">📺 Open shared display</a>`;
   }
 
   function renderLobby() {
@@ -137,6 +152,7 @@ export async function mount(el, params) {
         </div>
         <p id="subcount" class="muted"></p>
         <button id="adv" class="primary big">Pass to next ▶</button>
+        <p id="adv-err" class="err"></p>
       </div>
       <div id="gm-task-slot"></div>
       <div class="card">${displayLink()}<div id="plist"></div></div>`;
@@ -157,7 +173,7 @@ export async function mount(el, params) {
     $("#t-restart").addEventListener("click", () => restartTimer(gameId));
     $("#adv").addEventListener("click", async () => {
       $("#adv").disabled = true;
-      try { await task.flush(); await advance(gameId); } finally { $("#adv").disabled = false; }
+      try { await passNow(); } finally { $("#adv").disabled = false; }
     });
   }
 
@@ -221,10 +237,8 @@ export async function mount(el, params) {
       clock.classList.toggle("low", ms < 10000);
 
       // Auto-advance when timer expires (GM is authoritative)
-      if (isHost && !advancing && ms === 0 && game.round.state === "active") {
-        advancing = true;
-        task.flush().then(() => advance(gameId)).catch(() => {}).finally(() => { advancing = false; });
-      }
+      const canAuto = isHost && !advancing && failedRound !== game.round.index && game.round.state === "active";
+      if (canAuto && isExpired(game.timer, EXPIRY_GRACE_MS)) passNow();
     }
     const sub = body.querySelector("#subcount");
     if (sub && game?.meta?.status === "playing") {
@@ -235,11 +249,11 @@ export async function mount(el, params) {
       sub.textContent = `${done} / ${assigned.length} ready`;
 
       // Auto-advance when all assigned chains are explicitly submitted
-      if (isHost && !advancing && assigned.length > 0 && done === assigned.length && game.round.state === "active") {
-        advancing = true;
-        task.flush().then(() => advance(gameId)).catch(() => {}).finally(() => { advancing = false; });
-      }
+      const canAuto = isHost && !advancing && failedRound !== game.round.index && game.round.state === "active";
+      if (canAuto && assigned.length > 0 && done === assigned.length) passNow();
     }
+    const errEl = body.querySelector("#adv-err");
+    if (errEl) errEl.textContent = advErr;
     const pc = body.querySelector("#pcount");
     if (pc) pc.textContent = String(Object.keys(game.players || {}).length);
     const plist = body.querySelector("#plist");
@@ -283,5 +297,6 @@ export async function mount(el, params) {
   const unGame = watchGame(gameId, (g) => { game = g; onUpdate(); });
   const tick = setInterval(refresh, 250);
   const saver = setInterval(() => task.autosave(), 1500);
-  return () => { unGame(); clearInterval(tick); clearInterval(saver); task.destroy(); };
+  const release = keepAwake();
+  return () => { unGame(); clearInterval(tick); clearInterval(saver); task.destroy(); release(); };
 }

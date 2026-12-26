@@ -4,7 +4,7 @@
 import { ensureAuth } from "../firebase.js";
 import { watchGame } from "../stores.js";
 import { remainingMs, fmtClock } from "../timer.js";
-import { joinUrl, esc } from "../util.js";
+import { joinUrl, esc, keepAwake } from "../util.js";
 import { drawQR } from "../qr.js";
 import { animateDrawing } from "../canvas.js";
 
@@ -13,7 +13,6 @@ export async function mount(el, params) {
   await ensureAuth(); // anonymous sign-in; reads require auth
   let game = null;
   let sig = null;
-  let qrCode = null;
 
   el.innerHTML = `<div class="display"><div id="d-body"></div></div>`;
   const body = el.querySelector("#d-body");
@@ -28,14 +27,11 @@ export async function mount(el, params) {
   }
 
   function paintQR() {
-    const code = game?.meta?.code;
     const cv = body.querySelector("#d-qr");
-    if (cv && code && code !== qrCode) { qrCode = code; drawQR(cv, joinUrl(code), cv.width).catch(() => {}); }
-    else if (cv && code) drawQR(cv, joinUrl(code), cv.width).catch(() => {});
+    if (cv && game?.meta?.code) drawQR(cv, joinUrl(game.meta.code), cv.width).catch(() => {});
   }
 
   function rebuild() {
-    qrCode = null;
     body.innerHTML = "";
     if (!game || !game.meta) { body.innerHTML = `<div class="big-msg">Waiting for game…</div>`; return; }
     const status = game.meta.status;
@@ -121,5 +117,6 @@ export async function mount(el, params) {
 
   const unGame = watchGame(gameId, (g) => { game = g; onUpdate(); });
   const tick = setInterval(refresh, 250);
-  return () => { unGame(); clearInterval(tick); };
+  const release = keepAwake();
+  return () => { unGame(); clearInterval(tick); release(); };
 }

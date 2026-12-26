@@ -5,6 +5,7 @@
 //   #/gm?id=GAMEID          game-master control panel
 //   #/display?id=GAMEID     shared display (TV)
 import { isConfigured } from "./firebase.js";
+import { esc } from "./util.js";
 import * as join from "./views/join.js";
 import * as play from "./views/play.js";
 import * as gm from "./views/gm.js";
@@ -41,7 +42,7 @@ async function render() {
   try {
     cleanup = await view.mount(appEl, params);
   } catch (err) {
-    appEl.innerHTML = `<div class="card"><h1>Something went wrong</h1><p>${(err && err.message) || err}</p>
+    appEl.innerHTML = `<div class="card"><h1>Something went wrong</h1><p>${esc((err && err.message) || err)}</p>
       <p><a href="#/">Back to start</a></p></div>`;
   }
 }

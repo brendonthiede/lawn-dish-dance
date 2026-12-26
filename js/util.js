@@ -95,3 +95,26 @@ export function esc(s) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
 }
+
+/**
+ * Keep the screen on while a view is open (tablets sleep mid-round). The browser
+ * drops the lock whenever the page is hidden, so it's re-requested on return.
+ * @returns {() => void} release
+ */
+export function keepAwake() {
+  let lock = null;
+  let stopped = false;
+  const request = () => {
+    if (document.visibilityState !== "visible" || !navigator.wakeLock) return;
+    navigator.wakeLock.request("screen").then((l) => {
+      if (stopped) l.release().catch(() => {}); else lock = l;
+    }, () => {});
+  };
+  request();
+  document.addEventListener("visibilitychange", request);
+  return () => {
+    stopped = true;
+    document.removeEventListener("visibilitychange", request);
+    lock?.release().catch(() => {});
+  };
+}
