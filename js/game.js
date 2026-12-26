@@ -2,7 +2,7 @@
 // compute, so the GM's browser runs all of this and writes results to the DB;
 // players + the shared display are pure subscribers.
 import {
-  db, ref, get, set, update, onValue, onDisconnect, serverTimestamp, ensureAuth,
+  db, ref, get, set, update, onValue, onDisconnect, serverTimestamp, ensureAuth, runTransaction,
 } from "./firebase.js";
 import { makeCode, makeId, segmentType, startOffset, effectivePasses, getPhaseDuration } from "./util.js";
 import { assignItems } from "./assign.js";
@@ -247,8 +247,27 @@ export async function submitChain(gameId, round, chainId, payload) {
  * GM-only: capture every player's current work into the chain, then either
  * finish (if we just captured the final word) or rebalance the in-flight chains
  * against the active player set and assign the next round.
+ * Does nothing (returns { skipped: true }) unless round `expectedRound` is still
+ * active, so a button tap racing the auto-advance, or a second host tab, can't
+ * skip a round.
  */
-export async function advance(gameId) {
+export async function advance(gameId, expectedRound) {
+  const roundRef = ref(db, `${G(gameId)}/round`);
+  const claim = await runTransaction(roundRef, (cur) => {
+    if (cur === null) return cur; // not cached yet: the SDK retries with the server value
+    if (cur.index !== expectedRound || cur.state !== "active") return undefined;
+    return { ...cur, state: "advancing" };
+  });
+  if (!claim.committed || claim.snapshot.val()?.state !== "advancing") return { skipped: true };
+  try {
+    return await doAdvance(gameId);
+  } catch (e) {
+    await update(roundRef, { state: "active" }); // release the claim so the host can retry
+    throw e;
+  }
+}
+
+async function doAdvance(gameId) {
   const game = await snap(G(gameId));
   const r = game.round.index;
   const offset = game.meta?.startOffset ?? 0;

@@ -19,7 +19,13 @@ export async function mount(el, params) {
   let game = null;
   let sig = null;
   let isHost = false;
-  let advancing = false; // guard against concurrent auto-advance calls
+  let advancing = false; // one advance at a time from this tab: button and auto-advance share it
+  function passNow() {
+    if (advancing) return Promise.resolve();
+    advancing = true;
+    const r = game.round.index;
+    return task.flush().then(() => advance(gameId, r)).finally(() => { advancing = false; });
+  }
 
   el.innerHTML = `<div class="gm"><div id="gm-body"></div></div>`;
   const body = el.querySelector("#gm-body");
@@ -157,7 +163,7 @@ export async function mount(el, params) {
     $("#t-restart").addEventListener("click", () => restartTimer(gameId));
     $("#adv").addEventListener("click", async () => {
       $("#adv").disabled = true;
-      try { await task.flush(); await advance(gameId); } finally { $("#adv").disabled = false; }
+      try { await passNow(); } finally { $("#adv").disabled = false; }
     });
   }
 
@@ -221,10 +227,7 @@ export async function mount(el, params) {
       clock.classList.toggle("low", ms < 10000);
 
       // Auto-advance when timer expires (GM is authoritative)
-      if (isHost && !advancing && ms === 0 && game.round.state === "active") {
-        advancing = true;
-        task.flush().then(() => advance(gameId)).catch(() => {}).finally(() => { advancing = false; });
-      }
+      if (isHost && !advancing && ms === 0 && game.round.state === "active") passNow().catch(() => {});
     }
     const sub = body.querySelector("#subcount");
     if (sub && game?.meta?.status === "playing") {
@@ -236,8 +239,7 @@ export async function mount(el, params) {
 
       // Auto-advance when all assigned chains are explicitly submitted
       if (isHost && !advancing && assigned.length > 0 && done === assigned.length && game.round.state === "active") {
-        advancing = true;
-        task.flush().then(() => advance(gameId)).catch(() => {}).finally(() => { advancing = false; });
+        passNow().catch(() => {});
       }
     }
     const pc = body.querySelector("#pcount");

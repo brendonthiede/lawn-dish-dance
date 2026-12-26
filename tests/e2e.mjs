@@ -8,7 +8,7 @@
 // Mirrors the operations in js/game.js and reuses the real js/assign.js logic.
 import { initializeApp, deleteApp } from "firebase/app";
 import { getAuth, signInAnonymously } from "firebase/auth";
-import { getDatabase, ref, get, set, update, remove } from "firebase/database";
+import { getDatabase, ref, get, set, update, remove, runTransaction } from "firebase/database";
 import { firebaseConfig } from "../js/firebase-config.js";
 import { assignItems } from "../js/assign.js";
 import { makeCode, makeId, segmentType, effectivePasses, startOffset } from "../js/util.js";
@@ -95,7 +95,15 @@ async function submitChain(c, gameId, round, chainId, payload) {
   await update(ref(c.db, G(gameId)), { [`drafts/${round}/${chainId}`]: payload, [`submitted/${round}/${chainId}`]: true });
 }
 
-async function advance(host, gameId) {
+async function advance(host, gameId, expectedRound) {
+  const roundRef = ref(host.db, `${G(gameId)}/round`);
+  const expected = expectedRound ?? (await snap(host.db, `${G(gameId)}/round/index`));
+  const claim = await runTransaction(roundRef, (cur) => {
+    if (cur === null) return cur;
+    if (cur.index !== expected || cur.state !== "active") return undefined;
+    return { ...cur, state: "advancing" };
+  });
+  if (!claim.committed || claim.snapshot.val()?.state !== "advancing") return { skipped: true };
   const game = await snap(host.db, G(gameId));
   const r = game.round.index;
   const offset = game.meta?.startOffset ?? 0;
@@ -284,6 +292,7 @@ async function main() {
     await startGame(A, g2);
     await everyoneSubmits([A, B, C], g2, 0, "seed");
     await advance(A, g2); // -> round 1, 3 chains
+    ok((await advance(A, g2, 0)).skipped === true, "a stale advance for round 0 is ignored");
     const before = Object.keys((await snap(A.db, `${G(g2)}/chains`))).length;
     await joinGame(D, g2); // late joiner during round 1
     await everyoneSubmits([A, B, C], g2, 1, "img"); // existing players draw
