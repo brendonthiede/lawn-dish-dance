@@ -22,11 +22,16 @@ export async function mount(el, params) {
   let sig = null;
   let isHost = false;
   let advancing = false; // one advance at a time from this tab: button and auto-advance share it
+  let failedRound = null; // auto-advance doesn't retry a round whose pass failed; the button still can
+  let advErr = "";
   function passNow() {
     if (advancing) return Promise.resolve();
     advancing = true;
     const r = game.round.index;
-    return task.flush().then(() => advance(gameId, r)).finally(() => { advancing = false; });
+    return task.flush().then(() => advance(gameId, r))
+      .then(() => { failedRound = null; advErr = ""; },
+        (e) => { failedRound = r; advErr = `Couldn't pass: ${e?.message || e}`; refresh(); })
+      .finally(() => { advancing = false; });
   }
 
   el.innerHTML = `<div class="gm"><div id="gm-body"></div></div>`;
@@ -145,6 +150,7 @@ export async function mount(el, params) {
         </div>
         <p id="subcount" class="muted"></p>
         <button id="adv" class="primary big">Pass to next ▶</button>
+        <p id="adv-err" class="err"></p>
       </div>
       <div id="gm-task-slot"></div>
       <div class="card">${displayLink()}<div id="plist"></div></div>`;
@@ -229,7 +235,8 @@ export async function mount(el, params) {
       clock.classList.toggle("low", ms < 10000);
 
       // Auto-advance when timer expires (GM is authoritative)
-      if (isHost && !advancing && isExpired(game.timer, EXPIRY_GRACE_MS) && game.round.state === "active") passNow().catch(() => {});
+      const canAuto = isHost && !advancing && failedRound !== game.round.index && game.round.state === "active";
+      if (canAuto && isExpired(game.timer, EXPIRY_GRACE_MS)) passNow();
     }
     const sub = body.querySelector("#subcount");
     if (sub && game?.meta?.status === "playing") {
@@ -240,10 +247,11 @@ export async function mount(el, params) {
       sub.textContent = `${done} / ${assigned.length} ready`;
 
       // Auto-advance when all assigned chains are explicitly submitted
-      if (isHost && !advancing && assigned.length > 0 && done === assigned.length && game.round.state === "active") {
-        passNow().catch(() => {});
-      }
+      const canAuto = isHost && !advancing && failedRound !== game.round.index && game.round.state === "active";
+      if (canAuto && assigned.length > 0 && done === assigned.length) passNow();
     }
+    const errEl = body.querySelector("#adv-err");
+    if (errEl) errEl.textContent = advErr;
     const pc = body.querySelector("#pcount");
     if (pc) pc.textContent = String(Object.keys(game.players || {}).length);
     const plist = body.querySelector("#plist");
