@@ -4,6 +4,8 @@
 // where x,y are in 0..1 (fraction of canvas), width is a fraction of canvas
 // width, and w/h are the aspect reference at capture time.
 
+const MIN_STEP = 0.003; // skip pointer moves shorter than this (fraction of the pad)
+
 function dpr() {
   return Math.min(window.devicePixelRatio || 1, 3);
 }
@@ -97,7 +99,9 @@ export function createDrawingPad(canvas, { color = "#111827", width = 0.012, str
     const r = canvas.getBoundingClientRect();
     const x = (e.clientX - r.left) / r.width;
     const y = (e.clientY - r.top) / r.height;
-    return [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
+    // 3 decimals is sub-pixel on any pad; it keeps synced drafts ~3x smaller.
+    const r3 = (v) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
+    return [r3(x), r3(y)];
   }
 
   function down(e) {
@@ -109,7 +113,10 @@ export function createDrawingPad(canvas, { color = "#111827", width = 0.012, str
   function move(e) {
     if (!current) return;
     e.preventDefault();
-    current.points.push(pos(e));
+    const p = pos(e);
+    const last = current.points[current.points.length - 1];
+    if (Math.hypot(p[0] - last[0], p[1] - last[1]) < MIN_STEP) return;
+    current.points.push(p);
     redraw();
   }
   function up() {
