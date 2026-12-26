@@ -4,7 +4,7 @@
 import { ensureAuth } from "../firebase.js";
 import { watchGame } from "../stores.js";
 import { remainingMs, fmtClock } from "../timer.js";
-import { joinUrl, esc } from "../util.js";
+import { joinUrl, esc, keepAwake } from "../util.js";
 import { drawQR } from "../qr.js";
 import { animateDrawing } from "../canvas.js";
 
@@ -121,5 +121,6 @@ export async function mount(el, params) {
 
   const unGame = watchGame(gameId, (g) => { game = g; onUpdate(); });
   const tick = setInterval(refresh, 250);
-  return () => { unGame(); clearInterval(tick); };
+  const release = keepAwake();
+  return () => { unGame(); clearInterval(tick); release(); };
 }

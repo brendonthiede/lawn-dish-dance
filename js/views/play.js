@@ -5,7 +5,7 @@ import { watchGame } from "../stores.js";
 import { reconnect, ensurePlayer, setMyWords } from "../game.js";
 import { createTaskController } from "../task.js";
 import { remainingMs, fmtClock } from "../timer.js";
-import { esc } from "../util.js";
+import { esc, keepAwake } from "../util.js";
 import { animateDrawing } from "../canvas.js";
 
 export async function mount(el, params) {
@@ -182,6 +182,7 @@ export async function mount(el, params) {
   const unGame = watchGame(gameId, (g) => { game = g; onUpdate(); });
   const tick = setInterval(updateTimer, 250);
   const saver = setInterval(() => task.autosave(), 1500);
+  const release = keepAwake();
 
-  return () => { unGame(); clearInterval(tick); clearInterval(saver); task.destroy(); };
+  return () => { unGame(); clearInterval(tick); clearInterval(saver); task.destroy(); release(); };
 }

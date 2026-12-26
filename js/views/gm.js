@@ -9,7 +9,7 @@ import {
 import { remainingMs, fmtClock, isExpired } from "../timer.js";
 
 const EXPIRY_GRACE_MS = 2000; // players save when their clock hits 0; wait for those writes
-import { effectivePasses, startOffset, joinUrl, esc } from "../util.js";
+import { effectivePasses, startOffset, joinUrl, esc, keepAwake } from "../util.js";
 import { renderDrawing } from "../canvas.js";
 import { parseWordList } from "../wordbank.js";
 import { createTaskController } from "../task.js";
@@ -295,5 +295,6 @@ export async function mount(el, params) {
   const unGame = watchGame(gameId, (g) => { game = g; onUpdate(); });
   const tick = setInterval(refresh, 250);
   const saver = setInterval(() => task.autosave(), 1500);
-  return () => { unGame(); clearInterval(tick); clearInterval(saver); task.destroy(); };
+  const release = keepAwake();
+  return () => { unGame(); clearInterval(tick); clearInterval(saver); task.destroy(); release(); };
 }
