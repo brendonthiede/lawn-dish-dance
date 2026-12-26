@@ -3,16 +3,19 @@
     "codes": {
       ".read": "auth != null",
       "$code": {
-        ".write": "auth != null && (!data.exists() || !newData.exists() || newData.val() === data.val())"
+        ".write": "auth != null && ((!data.exists() && $code.matches(/^[A-Z0-9]{4}$/)) || (!newData.exists() && root.child('games').child(data.val()).child('meta/createdBy').val() === auth.uid))"
       }
     },
     "games": {
       "$gid": {
         ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || data.child('meta/createdBy').val() === auth.uid)",
+        ".write": "auth != null && ((!data.exists() && $gid.matches(/^[A-Za-z0-9]{16}$/)) || data.child('meta/createdBy').val() === auth.uid)",
         "players": {
           "$uid": {
-            ".write": "auth != null && ($uid === auth.uid || root.child('games').child($gid).child('meta/createdBy').val() === auth.uid)"
+            ".write": "auth != null && ($uid === auth.uid || root.child('games').child($gid).child('meta/createdBy').val() === auth.uid)",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length <= 40"
+            }
           }
         },
         "presence": {
@@ -22,13 +25,19 @@
         },
         "wordpool": {
           "$uid": {
-            ".write": "auth != null && ($uid === auth.uid || root.child('games').child($gid).child('meta/createdBy').val() === auth.uid)"
+            ".write": "auth != null && ($uid === auth.uid || root.child('games').child($gid).child('meta/createdBy').val() === auth.uid)",
+            "$i": {
+              ".validate": "newData.isString() && newData.val().length <= 80"
+            }
           }
         },
         "drafts": {
           "$round": {
             "$chainId": {
-              ".write": "auth != null && (root.child('games').child($gid).child('assignments').child($round).child($chainId).val() === auth.uid || root.child('games').child($gid).child('meta/createdBy').val() === auth.uid)"
+              ".write": "auth != null && (root.child('games').child($gid).child('assignments').child($round).child($chainId).val() === auth.uid || root.child('games').child($gid).child('meta/createdBy').val() === auth.uid)",
+              "word": {
+                ".validate": "newData.isString() && newData.val().length <= 200"
+              }
             }
           }
         },

@@ -219,6 +219,11 @@ async function main() {
     let denied = false;
     try { await set(ref(B.db, `${G(gameId)}/players/${A.uid}/name`), "hacked"); } catch { denied = true; }
     ok(denied, "a player cannot overwrite another player's record");
+    const deniedTo = async (c, path, value) => { try { await set(ref(c.db, path), value); return false; } catch { return true; } };
+    ok(await deniedTo(B, `codes/${code}`, null), "a player cannot delete a join code");
+    ok(await deniedTo(B, `${G("bad\"><img src=x>id")}/meta/code`, "ZZZZ"), "a game id must look like one makeId creates");
+    ok(await deniedTo(B, `${G(gameId)}/players/${B.uid}/name`, "x".repeat(41)), "a player name is at most 40 characters");
+    ok(await deniedTo(B, `${G(gameId)}/wordpool/${B.uid}`, ["x".repeat(81)]), "a crowd word is at most 80 characters");
 
     console.log("3b. Crowd-sourced words");
     await set(ref(B.db, `${G(gameId)}/wordpool/${B.uid}`), ["banana phone", "pirate"]);
@@ -250,6 +255,10 @@ async function main() {
         let draftDenied = false;
         try { await saveDraft(B, gameId, r, someoneElsesChain, { word: "sneaky" }); } catch { draftDenied = true; }
         ok(draftDenied, "a player cannot write a draft for a chain they aren't assigned");
+        const mine = Object.keys(assignR).find((cid) => assignR[cid] === B.uid);
+        let longDenied = false;
+        try { await saveDraft(B, gameId, r, mine, { word: "x".repeat(201) }); } catch { longDenied = true; }
+        ok(longDenied, "a draft word is at most 200 characters");
         let submitDenied = false;
         try { await set(ref(B.db, `${G(gameId)}/submitted/${r}/${someoneElsesChain}`), true); } catch { submitDenied = true; }
         ok(submitDenied, "a player cannot mark a chain they aren't assigned as submitted");
@@ -335,7 +344,7 @@ async function main() {
   } finally {
     console.log("\n11. Cleanup");
     for (const { db, gameId, code } of created) {
-      try { await remove(ref(db, G(gameId))); await remove(ref(db, `codes/${code}`)); } catch (e) { console.error("  cleanup err:", e?.message); }
+      try { await remove(ref(db, `codes/${code}`)); await remove(ref(db, G(gameId))); } catch (e) { console.error("  cleanup err:", e?.message); }
     }
     console.log("  removed test games");
   }
