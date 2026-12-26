@@ -11,6 +11,7 @@
   },
   "devDependencies": {
     "firebase": "^12.14.0",
+    "jsdom": "^25.0.1",
     "vitest": "^2.1.9"
   }
 }

@@ -79,10 +79,10 @@ export function animateDrawing(canvas, drawing, durationMs = 2500) {
  * Make a canvas element an interactive drawing pad.
  * @returns controller: { getDrawing, isEmpty, clear, undo, setColor, setWidth, destroy }
  */
-export function createDrawingPad(canvas, { color = "#111827", width = 0.012 } = {}) {
+export function createDrawingPad(canvas, { color = "#111827", width = 0.012, strokes: initial = [] } = {}) {
   let dims = fitCanvas(canvas);
   const ctx = canvas.getContext("2d");
-  const strokes = [];
+  const strokes = JSON.parse(JSON.stringify(initial));
   let current = null;
   let curColor = color;
   let curWidth = width;
@@ -126,6 +126,7 @@ export function createDrawingPad(canvas, { color = "#111827", width = 0.012 } = 
     redraw();
   };
   window.addEventListener("resize", onResize);
+  redraw();
 
   return {
     getDrawing() {

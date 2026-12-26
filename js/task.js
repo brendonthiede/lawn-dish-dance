@@ -62,30 +62,37 @@ export function createTaskController({ gameId, uid, container }) {
     const type = segmentType(r, offset);
     const prev = chain.segments?.[r - 1];
     const submitted = isSubmitted(cid);
+    // A reload must resume from the saved draft, never blank it (autosave would overwrite it).
+    const draft = game.drafts?.[r]?.[cid];
+    if (draft) lastSaved[cid] = JSON.stringify(draft);
+    const mkPad = (c) => queueMicrotask(() => {
+      pads[cid] = createDrawingPad(c, { strokes: draft?.drawing?.strokes });
+      if (isSubmitted(cid)) pads[cid].setLocked(true);
+    });
 
     const wrap = document.createElement("div");
     wrap.className = "card task";
 
     if (type === "combo") {
       wrap.innerHTML = `<h2>Your starting word, then draw it</h2><p class="muted">The next player only sees your drawing.</p>`;
-      wrap.appendChild(game.settings?.useWordBank ? mkWordChoices(cid) : mkWordInput(cid));
+      wrap.appendChild(game.settings?.useWordBank ? mkWordChoices(cid, draft?.word) : mkWordInput(cid, draft?.word));
       const c = document.createElement("canvas");
       c.className = "pad";
       wrap.appendChild(c);
       wrap.appendChild(mkTools(cid));
-      queueMicrotask(() => { pads[cid] = createDrawingPad(c); });
+      mkPad(c);
     } else if (r === 0 && type === "word" && game.settings?.useWordBank) {
       wrap.innerHTML = `<h2>Your starting word</h2><p class="muted">Pick one for someone to draw.</p>`;
-      wrap.appendChild(mkWordChoices(cid));
+      wrap.appendChild(mkWordChoices(cid, draft?.word));
     } else if (r === 0 && type === "word") {
       wrap.innerHTML = `<h2>Your starting word</h2><p class="muted">Pick a word or short phrase for someone to draw.</p>`;
-      wrap.appendChild(mkWordInput(cid));
+      wrap.appendChild(mkWordInput(cid, draft?.word));
     } else if (type === "word") {
       wrap.innerHTML = `<h2>What is this?</h2>`;
       const c = document.createElement("canvas");
       c.className = "preview-img";
       wrap.appendChild(c);
-      wrap.appendChild(mkWordInput(cid));
+      wrap.appendChild(mkWordInput(cid, draft?.word));
       queueMicrotask(() => renderDrawing(c, prev?.drawing));
     } else {
       const prompt = prev?.word || "…";
@@ -94,7 +101,7 @@ export function createTaskController({ gameId, uid, container }) {
       c.className = "pad";
       wrap.appendChild(c);
       wrap.appendChild(mkTools(cid));
-      queueMicrotask(() => { pads[cid] = createDrawingPad(c); });
+      mkPad(c);
     }
 
     // Submit button (shown for word and image phases during active play)
@@ -106,8 +113,9 @@ export function createTaskController({ gameId, uid, container }) {
     container.appendChild(wrap);
   }
 
-  function mkWordInput(cid) {
+  function mkWordInput(cid, value = "") {
     const inp = document.createElement("input");
+    inp.value = value;
     inp.className = "word-input";
     inp.maxLength = 80;
     inp.placeholder = "Type here…";
@@ -142,14 +150,14 @@ export function createTaskController({ gameId, uid, container }) {
     wrap.appendChild(waiting);
   }
 
-  function mkWordChoices(cid) {
+  function mkWordChoices(cid, restored = "") {
     const crowd = game.settings?.crowdWords
       ? Object.values(game.wordpool || {}).flat() : [];
     const custom = game.settings?.wordList || [];
     let list = [...new Set([...crowd, ...custom].map((w) => String(w).trim()).filter(Boolean))];
     if (!list.length) list = DEFAULT_WORDS;
-    selectedWord[cid] = "";
-    let offered = pickWords(list, 3);
+    selectedWord[cid] = restored;
+    let offered = restored ? [restored, ...pickWords(list.filter((w) => w !== restored), 2)] : pickWords(list, 3);
 
     const box = document.createElement("div");
     box.className = "word-bank";
@@ -220,7 +228,7 @@ export function createTaskController({ gameId, uid, container }) {
   }
 
   function saveNow(cid) {
-    if (!game || game.meta?.status !== "playing") return;
+    if (!game || game.meta?.status !== "playing" || isSubmitted(cid)) return;
     const r = game.round.index;
     const payload = currentPayload(cid);
     if (!payload) return;
@@ -268,7 +276,7 @@ export function createTaskController({ gameId, uid, container }) {
   function flush() {
     if (game?.meta?.status !== "playing") return Promise.resolve();
     const r = game.round.index;
-    return Promise.all(myChains().map((cid) => {
+    return Promise.all(myChains().filter((cid) => !isSubmitted(cid)).map((cid) => {
       const p = currentPayload(cid);
       if (!p) return null;
       lastSaved[cid] = JSON.stringify(p);
