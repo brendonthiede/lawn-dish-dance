@@ -56,7 +56,7 @@ export async function mount(el, params) {
     if (!isHost) {
       body.innerHTML = `<div class="card"><h2>Host controls</h2>
         <p>This game is controlled by another device.</p>
-        <p><a href="#/display?id=${gameId}">Open the shared display →</a></p></div>`;
+        <p><a href="#/display?id=${encodeURIComponent(gameId)}">Open the shared display →</a></p></div>`;
       return;
     }
     if (status === "lobby") return renderLobby();
@@ -65,7 +65,7 @@ export async function mount(el, params) {
   }
 
   function displayLink() {
-    return `<a class="link-btn" href="#/display?id=${gameId}" target="_blank" rel="noopener">📺 Open shared display</a>`;
+    return `<a class="link-btn" href="#/display?id=${encodeURIComponent(gameId)}" target="_blank" rel="noopener">📺 Open shared display</a>`;
   }
 
   function renderLobby() {
