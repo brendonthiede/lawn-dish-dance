@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as fb from "./fake-firebase.js";
 
 vi.mock("../js/firebase.js", () => import("./fake-firebase.js"));
-const { advance } = await import("../js/game.js");
+const { advance, releaseStaleClaim } = await import("../js/game.js");
 
 const GID = "g1";
 const players = (...uids) => Object.fromEntries(uids.map((u) => [u, { name: u, connected: true }]));
@@ -145,5 +145,20 @@ describe("advance: rebalancing chains against players", () => {
     expect(at("meta/status")).toBe("review");
     expect(active()).toHaveLength(0);
     expect(at("assignments/2")).toBeNull();
+  });
+});
+
+describe("releaseStaleClaim", () => {
+  it("lets a round left \"advancing\" by a closed host tab be passed again", async () => {
+    fb.reset({ games: { [GID]: game3({ round: { index: 1, type: "image", state: "advancing", startOffset: 0 } }) } });
+    expect(await advance(GID, 1)).toEqual({ skipped: true });
+    await releaseStaleClaim(GID);
+    await advance(GID, 1);
+    expect(at("round/index")).toBe(2);
+  });
+
+  it("leaves an active round alone", async () => {
+    await releaseStaleClaim(GID);
+    expect(at("round")).toEqual(game3().round);
   });
 });

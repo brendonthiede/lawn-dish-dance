@@ -3,7 +3,7 @@
 import { ensureAuth } from "../firebase.js";
 import { watchGame } from "../stores.js";
 import {
-  reconnect, updateSettings, startGame, advance, pauseTimer, resumeTimer,
+  reconnect, releaseStaleClaim, updateSettings, startGame, advance, pauseTimer, resumeTimer,
   addTime, restartTimer, toggleHighlight, endGame, playAgain,
 } from "../game.js";
 import { remainingMs, fmtClock, isExpired } from "../timer.js";
@@ -51,7 +51,9 @@ export async function mount(el, params) {
   function rebuild() {
     body.innerHTML = "";
     if (!game || !game.meta) { body.innerHTML = `<div class="card">Game not found.</div>`; return; }
+    const wasHost = isHost;
     isHost = uid === game.meta.createdBy;
+    if (isHost && !wasHost && !advancing) releaseStaleClaim(gameId).catch(() => {});
     const status = game.meta.status;
     if (!isHost) {
       body.innerHTML = `<div class="card"><h2>Host controls</h2>

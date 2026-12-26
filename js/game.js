@@ -268,6 +268,18 @@ export async function advance(gameId, expectedRound) {
   }
 }
 
+/**
+ * GM-only, on opening the host view: a pass whose tab closed mid-way leaves the round
+ * "advancing" forever, so put it back to "active". Assumes one host tab per game.
+ */
+export async function releaseStaleClaim(gameId) {
+  await runTransaction(ref(db, `${G(gameId)}/round`), (cur) => {
+    if (cur === null) return cur;
+    if (cur.state !== "advancing") return undefined;
+    return { ...cur, state: "active" };
+  });
+}
+
 async function doAdvance(gameId) {
   const game = await snap(G(gameId));
   const r = game.round.index;
