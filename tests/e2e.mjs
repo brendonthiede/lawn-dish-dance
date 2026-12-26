@@ -116,6 +116,15 @@ async function advance(host, gameId, expectedRound) {
     return { ...cur, state: "advancing" };
   });
   if (!claim.committed || claim.snapshot.val()?.state !== "advancing") return { skipped: true };
+  try {
+    return await doAdvance(host, gameId);
+  } catch (e) {
+    await update(roundRef, { state: "active" });
+    throw e;
+  }
+}
+
+async function doAdvance(host, gameId) {
   const game = await snap(host.db, G(gameId));
   const r = game.round.index;
   const offset = game.meta?.startOffset ?? 0;
