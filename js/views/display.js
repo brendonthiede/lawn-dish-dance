@@ -13,7 +13,6 @@ export async function mount(el, params) {
   await ensureAuth(); // anonymous sign-in; reads require auth
   let game = null;
   let sig = null;
-  let qrCode = null;
 
   el.innerHTML = `<div class="display"><div id="d-body"></div></div>`;
   const body = el.querySelector("#d-body");
@@ -28,14 +27,11 @@ export async function mount(el, params) {
   }
 
   function paintQR() {
-    const code = game?.meta?.code;
     const cv = body.querySelector("#d-qr");
-    if (cv && code && code !== qrCode) { qrCode = code; drawQR(cv, joinUrl(code), cv.width).catch(() => {}); }
-    else if (cv && code) drawQR(cv, joinUrl(code), cv.width).catch(() => {});
+    if (cv && game?.meta?.code) drawQR(cv, joinUrl(game.meta.code), cv.width).catch(() => {});
   }
 
   function rebuild() {
-    qrCode = null;
     body.innerHTML = "";
     if (!game || !game.meta) { body.innerHTML = `<div class="big-msg">Waiting for game…</div>`; return; }
     const status = game.meta.status;
