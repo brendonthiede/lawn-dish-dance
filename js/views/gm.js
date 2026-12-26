@@ -6,7 +6,9 @@ import {
   reconnect, updateSettings, startGame, advance, pauseTimer, resumeTimer,
   addTime, restartTimer, toggleHighlight, endGame, playAgain,
 } from "../game.js";
-import { remainingMs, fmtClock } from "../timer.js";
+import { remainingMs, fmtClock, isExpired } from "../timer.js";
+
+const EXPIRY_GRACE_MS = 2000; // players save when their clock hits 0; wait for those writes
 import { effectivePasses, startOffset, joinUrl, esc } from "../util.js";
 import { renderDrawing } from "../canvas.js";
 import { parseWordList } from "../wordbank.js";
@@ -227,7 +229,7 @@ export async function mount(el, params) {
       clock.classList.toggle("low", ms < 10000);
 
       // Auto-advance when timer expires (GM is authoritative)
-      if (isHost && !advancing && ms === 0 && game.round.state === "active") passNow().catch(() => {});
+      if (isHost && !advancing && isExpired(game.timer, EXPIRY_GRACE_MS) && game.round.state === "active") passNow().catch(() => {});
     }
     const sub = body.querySelector("#subcount");
     if (sub && game?.meta?.status === "playing") {

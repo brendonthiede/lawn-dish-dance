@@ -130,7 +130,8 @@ export function createDrawingPad(canvas, { color = "#111827", width = 0.012, str
 
   return {
     getDrawing() {
-      return { w: dims.w, h: dims.h, strokes: JSON.parse(JSON.stringify(strokes)) };
+      const all = current ? [...strokes, current] : strokes;
+      return { w: dims.w, h: dims.h, strokes: JSON.parse(JSON.stringify(all)) };
     },
     isEmpty: () => strokes.length === 0,
     clear() {

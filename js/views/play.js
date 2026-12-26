@@ -144,6 +144,7 @@ export async function mount(el, params) {
     const ms = remainingMs(game.timer);
     timerEl.textContent = fmtClock(ms);
     timerEl.classList.toggle("low", ms < 10000);
+    if (ms === 0) task.autosave(); // time's up: save now, ahead of the host's grace period
   }
 
   function updatePeripheral() {

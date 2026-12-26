@@ -30,6 +30,14 @@ export function remainingMs(timer) {
   return 0;
 }
 
+/**
+ * True once a running timer has been at zero for `graceMs`, giving players time
+ * to save their last strokes. A paused timer never expires.
+ */
+export function isExpired(timer, graceMs) {
+  return timer?.state === "running" && !!timer.endsAt && serverNow() - timer.endsAt >= graceMs;
+}
+
 /** Format ms as M:SS. */
 export function fmtClock(ms) {
   const total = Math.ceil(ms / 1000);
