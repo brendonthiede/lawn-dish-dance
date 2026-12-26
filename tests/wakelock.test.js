@@ -31,6 +31,13 @@ describe("keepAwake", () => {
     stop();
   });
 
+  it("releases a lock that arrives after cleanup", async () => {
+    const stop = keepAwake();
+    stop();
+    await flush();
+    expect(released).toBe(1);
+  });
+
   it("does nothing where the API is missing", () => {
     Object.defineProperty(navigator, "wakeLock", { configurable: true, value: undefined });
     expect(() => keepAwake()()).not.toThrow();

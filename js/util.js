@@ -103,13 +103,17 @@ export function esc(s) {
  */
 export function keepAwake() {
   let lock = null;
+  let stopped = false;
   const request = () => {
     if (document.visibilityState !== "visible" || !navigator.wakeLock) return;
-    navigator.wakeLock.request("screen").then((l) => { lock = l; }, () => {});
+    navigator.wakeLock.request("screen").then((l) => {
+      if (stopped) l.release().catch(() => {}); else lock = l;
+    }, () => {});
   };
   request();
   document.addEventListener("visibilitychange", request);
   return () => {
+    stopped = true;
     document.removeEventListener("visibilitychange", request);
     lock?.release().catch(() => {});
   };
