@@ -86,6 +86,18 @@ describe("task controller after reload", () => {
     expect(pads[0].locked).toBe(true);
   });
 
+  it("a save before the drawing pad loads keeps the draft's drawing", async () => {
+    const draft = { word: "cat", drawing: { w: 100, h: 75, strokes: [STROKE] } };
+    const g = gameAt(0, { type: "combo", drafts: { c1: draft } });
+    g.round.startOffset = g.meta.startOffset = 1; // odd pass count: round 0 is write-and-draw
+    task.sync(g);
+    task.autosave(); // the timer hit zero in the same tick as the reload
+    await tick();
+    expect(saveDraft).not.toHaveBeenCalled();
+    task.autosave();
+    expect(saveDraft).not.toHaveBeenCalled(); // pad restored the strokes, so nothing changed
+  });
+
   it("restores the chosen word-bank word", async () => {
     task.sync(gameAt(0, { drafts: { c1: { word: "yeti" } }, settings: { useWordBank: true } }));
     await tick();

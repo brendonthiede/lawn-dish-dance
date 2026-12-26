@@ -15,6 +15,7 @@ const PALETTE = ["#111827", "#ef4444", "#3b82f6", "#10b981", "#f59e0b", "#8b5cf6
  */
 export function createTaskController({ gameId, uid, container }) {
   const pads = {};
+  const pendingPads = new Set();
   const wordEls = {};
   const selectedWord = {};
   const lastSaved = {};
@@ -65,10 +66,14 @@ export function createTaskController({ gameId, uid, container }) {
     // A reload must resume from the saved draft, never blank it (autosave would overwrite it).
     const draft = game.drafts?.[r]?.[cid];
     if (draft) lastSaved[cid] = JSON.stringify(draft);
-    const mkPad = (c) => queueMicrotask(() => {
-      pads[cid] = createDrawingPad(c, { strokes: draft?.drawing?.strokes });
-      if (isSubmitted(cid)) pads[cid].setLocked(true);
-    });
+    const mkPad = (c) => {
+      pendingPads.add(cid); // until the pad exists, a save would drop the draft's drawing
+      queueMicrotask(() => {
+        pendingPads.delete(cid);
+        pads[cid] = createDrawingPad(c, { strokes: draft?.drawing?.strokes });
+        if (isSubmitted(cid)) pads[cid].setLocked(true);
+      });
+    };
 
     const wrap = document.createElement("div");
     wrap.className = "card task";
@@ -224,7 +229,7 @@ export function createTaskController({ gameId, uid, container }) {
   }
 
   function saveNow(cid) {
-    if (!game || game.meta?.status !== "playing" || isSubmitted(cid)) return;
+    if (!game || game.meta?.status !== "playing" || isSubmitted(cid) || pendingPads.has(cid)) return;
     const r = game.round.index;
     const payload = currentPayload(cid);
     if (!payload) return;
